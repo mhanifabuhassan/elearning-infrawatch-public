@@ -1,0 +1,7 @@
+[mariadb]
+skip-networking
+local-infile=0
+character-set-server=utf8mb4
+collation-server=utf8mb4_unicode_ci
+innodb_buffer_pool_size=2G
+max_connections=60

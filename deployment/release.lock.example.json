@@ -1,0 +1,22 @@
+{
+  "prometheus": {
+    "version": "APPROVED_X.Y.Z",
+    "sha256": "REPLACE_WITH_VERIFIED_SHA256"
+  },
+  "node_exporter": {
+    "version": "APPROVED_X.Y.Z",
+    "sha256": "REPLACE_WITH_VERIFIED_SHA256"
+  },
+  "blackbox_exporter": {
+    "version": "APPROVED_X.Y.Z",
+    "sha256": "REPLACE_WITH_VERIFIED_SHA256"
+  },
+  "alertmanager": {
+    "version": "APPROVED_X.Y.Z",
+    "sha256": "REPLACE_WITH_VERIFIED_SHA256"
+  },
+  "laravel": {
+    "version": "REVIEWED_FULL_GIT_COMMIT",
+    "sha256": "REPLACE_WITH_VERIFIED_SHA256"
+  }
+}

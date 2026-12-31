@@ -1,0 +1,32 @@
+[Unit]
+Description=InfraWatch blackbox_exporter
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=example-blackbox
+Group=example-blackbox
+WorkingDirectory=/opt/example-monitor/blackbox_exporter/current
+ExecStart=/opt/example-monitor/blackbox_exporter/current/blackbox_exporter --web.listen-address=127.0.0.1:9115 --config.file=blackbox.yml
+UMask=0027
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryMax=512M
+TasksMax=256
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

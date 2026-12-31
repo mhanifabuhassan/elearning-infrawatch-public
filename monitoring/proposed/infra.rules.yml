@@ -1,0 +1,106 @@
+groups:
+  - name: infrawatch
+    interval: 30s
+    rules:
+      - record: infrawatch_usage_percent
+        labels: {resource: cpu}
+        expr: |
+          100 * (1 - avg by (job, instance) (
+            rate(node_cpu_seconds_total{job="node",mode="idle"}[5m])
+            and (timestamp(node_cpu_seconds_total{job="node",mode="idle"}) >= time() - 60)
+          ))
+      - record: infrawatch_usage_percent
+        labels: {resource: ram}
+        expr: |
+          100 * (1 - node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"})
+          and (timestamp(node_memory_MemAvailable_bytes{job="node"}) >= time() - 60)
+          and (timestamp(node_memory_MemTotal_bytes{job="node"}) >= time() - 60)
+      - record: infrawatch_usage_percent
+        labels: {resource: disk}
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{job="node",fstype=~"ext[234]|xfs|btrfs|zfs|vfat"} / node_filesystem_size_bytes{job="node"})
+          and (timestamp(node_filesystem_avail_bytes{job="node"}) >= time() - 60)
+          and (timestamp(node_filesystem_size_bytes{job="node"}) >= time() - 60)
+      - alert: HighCPU
+        expr: |
+          infrawatch_usage_percent{job="node",resource="cpu"} >= 80
+          and on(job,instance) (up{job="node"} == 1)
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'CPU usage above threshold on {{ $labels.instance }}'
+      - alert: HighCPU
+        expr: |
+          infrawatch_usage_percent{job="node",resource="cpu"} >= 95
+          and on(job,instance) (up{job="node"} == 1)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'CPU usage above threshold on {{ $labels.instance }}'
+      - alert: HighRAM
+        expr: |
+          infrawatch_usage_percent{job="node",resource="ram"} >= 80
+          and on(job,instance) (up{job="node"} == 1)
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'RAM usage above threshold on {{ $labels.instance }}'
+      - alert: HighRAM
+        expr: |
+          infrawatch_usage_percent{job="node",resource="ram"} >= 95
+          and on(job,instance) (up{job="node"} == 1)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'RAM usage above threshold on {{ $labels.instance }}'
+      - alert: HighDISK
+        expr: |
+          infrawatch_usage_percent{job="node",resource="disk"} >= 80
+          and on(job,instance) (up{job="node"} == 1)
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: 'DISK usage above threshold on {{ $labels.instance }} {{ $labels.mountpoint }}'
+      - alert: HighDISK
+        expr: |
+          infrawatch_usage_percent{job="node",resource="disk"} >= 90
+          and on(job,instance) (up{job="node"} == 1)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'DISK usage above threshold on {{ $labels.instance }} {{ $labels.mountpoint }}'
+      - alert: ScrapeFailed
+        expr: up{job=~"node|blackbox"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Scrape failed for {{ $labels.instance }}. Host state unknown.'
+      - alert: WebsiteProbeFailed
+        expr: probe_success{job="blackbox"} == 0 and on(job,instance) (up{job="blackbox"} == 1)
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 'HTTPS probe failed for {{ $labels.instance }}'
+      - alert: NodeMetricsMissing
+        expr: |
+          (up{job="node"} == 1)
+          unless on(job,instance) (
+            infrawatch_usage_percent{resource="cpu"}
+            and on(job,instance) infrawatch_usage_percent{resource="ram"}
+            and on(job,instance) infrawatch_usage_percent{resource="disk",mountpoint="/"}
+            and on(job,instance) node_boot_time_seconds
+          )
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Incomplete telemetry for {{ $labels.instance }}'
+      - alert: TLSExpiry
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox"} - time() <= 30 * 86400
+        labels: {severity: warning}
+        annotations:
+          summary: 'TLS certificate expires within 30 days on {{ $labels.instance }}'
+      - alert: TLSExpiry
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox"} - time() <= 7 * 86400
+        labels: {severity: critical}
+        annotations:
+          summary: 'TLS certificate expires within 7 days on {{ $labels.instance }}'

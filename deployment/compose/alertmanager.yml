@@ -1,0 +1,4 @@
+route:
+  receiver: review-only
+receivers:
+  - name: review-only

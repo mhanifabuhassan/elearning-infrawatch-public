@@ -1,0 +1,159 @@
+name: infrawatch-mock
+
+x-common: &common
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  pids_limit: 256
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  nginx:
+    <<: *common
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    user: "10001:33"
+    network_mode: none
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    mem_limit: 256m
+    depends_on:
+      app: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - type: bind
+        source: /opt/example-monitor/mock-access
+        target: /run/iw-access
+        bind: {create_host_path: false}
+      - type: bind
+        source: /opt/example-monitor/container-release/public
+        target: /srv/app/public
+        read_only: true
+        bind: {create_host_path: false}
+      - fpm:/run/iw:ro
+
+  app:
+    <<: *common
+    build: .
+    user: "33:33"
+    mem_limit: 2g
+    networks: [database, metrics]
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      METRICS_MODE: mock
+      DB_CONNECTION: mariadb
+      DB_HOST: db
+      DB_DATABASE: infrawatch
+      APP_URL: http://127.0.0.1:18080
+      SESSION_COOKIE: iw_mock_session
+      SESSION_SECURE_COOKIE: "false"
+      SESSION_SAME_SITE: strict
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      VIEW_COMPILED_PATH: /srv/app/storage/framework/views
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/iw/php.sock && test -w storage/framework/views && php artisan migrate:status --no-ansi >/dev/null"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    volumes:
+      - type: bind
+        source: /opt/example-monitor/container-release
+        target: /srv/app
+        read_only: true
+        bind: {create_host_path: false}
+      - storage:/srv/app/storage
+      - fpm:/run/iw
+    secrets:
+      - source: laravel_env
+        target: /srv/app/.env
+
+  db:
+    <<: *common
+    image: mariadb:11.4.14@sha256:a106fece95d9c406df814614fb6c7922df0687a04b38810c794223e12758eca0
+    user: mysql
+    mem_limit: 3g
+    networks: [database]
+    volumes:
+      - dbdata:/var/lib/mysql
+      - type: bind
+        source: /etc/example-monitor/mock/init.sql
+        target: /docker-entrypoint-initdb.d/10-users.sql
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: ["/tmp:size=128m,mode=1777", "/run/mysqld:uid=999,gid=999,mode=0750"]
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/db_admin
+      MARIADB_ROOT_HOST: localhost
+      MARIADB_DATABASE: infrawatch
+    secrets: [db_admin]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 45s
+
+  prometheus:
+    <<: *common
+    profiles: [monitoring]
+    image: prom/prometheus:v3.13.7@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    network_mode: service:app
+    depends_on: [app, alertmanager, blackbox]
+    mem_limit: 6g
+    command:
+      - --web.listen-address=127.0.0.1:9090
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=10GB
+    volumes:
+      - tsdb:/prometheus
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../../monitoring/proposed/infra.rules.yml:/etc/prometheus/infra.rules.yml:ro
+
+  alertmanager:
+    <<: *common
+    profiles: [monitoring]
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    mem_limit: 1g
+    networks: [metrics]
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address="]
+    volumes:
+      - alerts:/alertmanager
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+  blackbox:
+    <<: *common
+    profiles: [monitoring]
+    image: prom/blackbox-exporter:v0.30.0@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    mem_limit: 512m
+    networks: [metrics]
+    command: ["--config.file=/etc/blackbox_exporter/config.yml"]
+    volumes:
+      - ../../monitoring/proposed/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+
+networks:
+  database: {internal: true}
+  metrics: {internal: true}
+volumes:
+  dbdata: {}
+  storage: {}
+  fpm: {}
+  tsdb: {}
+  alerts: {}
+secrets:
+  db_admin:
+    file: /etc/example-monitor/mock/db-admin
+  laravel_env:
+    file: /etc/example-monitor/mock/laravel.env

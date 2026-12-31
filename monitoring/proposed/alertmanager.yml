@@ -1,0 +1,23 @@
+# Proposal only. Reserved example addresses. No credentials.
+global:
+  smtp_smarthost: 'relay.example.invalid:587'
+  smtp_from: 'monitoring@example.invalid'
+  smtp_require_tls: true
+  # For an approved authenticated relay, set both in the private copy.
+  # smtp_auth_username: 'replace-with-approved-sender'
+  # smtp_auth_password_file: '/etc/example-monitor/alertmanager/smtp-password'
+route:
+  receiver: operations
+  group_by: [job, instance, alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+  - name: operations
+    email_configs:
+      - to: 'operations@example.invalid'
+        send_resolved: true
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: [job, instance, alertname, mountpoint, device]
